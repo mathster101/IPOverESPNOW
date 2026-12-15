@@ -70,6 +70,45 @@ Additional configuration options can be modified in `config.py`.
 4. The receiving ESP32 forwards packets back through serial to its connected computer
 5. The receiving Python program injects packets into its TUN interface
 
+## Performance
+
+### Throughput (iperf)
+
+Sustained throughput over the tunnel is roughly 570 Kbps on average, with peaks near 800 Kbps (btop on the receiving side, interface `nowNet0`):
+
+![iperf throughput](iperf.png)
+
+### Video streaming
+
+The link is fast enough for low-bitrate live video. Start the receiver first:
+
+```bash
+ffplay -x 340 -y 280 -fflags nobuffer -flags low_delay "tcp://0.0.0.0:5000?listen=1"
+```
+
+Then, once the link is up, stream from the sender:
+
+```bash
+ffmpeg -re -i test2.mp4 \
+  -c:v libx264 -preset ultrafast -tune zerolatency \
+  -profile:v baseline -level 3.0 \
+  -b:v 520k -maxrate 590k -bufsize 700k \
+  -r 16 -g 12 \
+  -x264-params "repeat-headers=1" \
+  -c:a aac -b:a 16k -ac 1 -ar 22050 \
+  -f mpegts "tcp://10.0.0.1:5000"
+```
+
+Notes on the settings:
+
+- Video is capped at about 520 kbps (max 590 kbps) plus 16 kbps mono audio, which stays within the measured link capacity.
+- 16 fps with a keyframe every 12 frames keeps recovery quick after any loss. `repeat-headers=1` repeats SPS/PPS so the stream is decodable from any keyframe.
+- `ultrafast` + `zerolatency` and ffplay's `nobuffer`/`low_delay` flags minimise end-to-end latency.
+
+Observed while streaming: about 588 Kbps download (peak 603 Kbps) at the receiver, with only about 12 Kbps of upload (TCP ACKs).
+
+![video stream](videostream.png)
+
 ## Troubleshooting
 
 - Ensure both ESP32 boards are properly flashed with the firmware
